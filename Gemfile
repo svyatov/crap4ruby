@@ -10,7 +10,7 @@ group :development do
   gem "lefthook", "~> 2.2", require: false
   gem "minitest", "~> 6.1"
   gem "rake", "~> 13.0"
-  gem "rubocop", "~> 1.92", require: false
+  gem "rubocop", "~> 1.93", require: false
   gem "rubocop-minitest", "~> 0.41", require: false
   gem "rubocop-performance", "~> 1.27", require: false
   gem "rubocop-rake", "~> 0.7", require: false
