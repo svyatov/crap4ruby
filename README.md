@@ -255,7 +255,39 @@ Set the repository Actions variables `CRAP4RUBY_VERSION` and `CRAP4RUBY_PRISM_VE
 Adapt the Ruby version and use the test command from the [RSpec](#rspec) or [Minitest](#minitest) recipe. Keep the scan scope identical across revisions.
 The workflow tests the exact pull request base and head commits in separate jobs. The comparison job publishes the Markdown summary and retains the gate exit status.
 
-See the [draft demo PR](https://github.com/svyatov/crap4ruby/pull/27) for a measured regression. Open the **CRAP demo** workflow run from the Checks tab to view the job summary.
+Example comparison output for a measured regression (exit status `2`):
+
+<details>
+<summary>Sample comparison report</summary>
+
+```markdown
+## CRAP comparison
+
+Base `4f8a1c2e9b3d7a6f0c1e5b8d2a4f6c8e0b2d4f6a` → head `9c3e7b1a5d8f2c4e6a0b3d5f7c9e1a3b5d7f9c1e`
+
+CRAP limit: 30 · Minimum increase: 1
+
+**Verdict: measured violations (enforced).**
+
+Additions: 0 · removals: 0 · improvements: 0 · unavailable comparisons: 0 · violations: 1 · uncertain: 0
+
+Scores and coverage are rounded for display. The gate uses exact scores.
+
+| Finding | Method | Location | CRAP | Complexity | Coverage |
+| --- | --- | --- | --- | --- | --- |
+| Changed (violation) | Invoice.quote | lib/invoice.rb:4 | 2 → 50.88 (+48.88) | 2 → 8 | 100.0% → 12.5% |
+
+<details>
+<summary>Existing high scores (1 of 1 shown)</summary>
+
+| Finding | Method | Location | CRAP | Complexity | Coverage |
+| --- | --- | --- | --- | --- | --- |
+| Existing | Invoice.legacy&#95;adjustment | lib/invoice.rb:8 → lib/invoice.rb:16 | 56 | 7 | 0.0% |
+
+</details>
+```
+
+</details>
 
 ## Complexity and coverage
 
