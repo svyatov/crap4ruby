@@ -35,7 +35,9 @@ module Crap4Ruby
       "Additions: #{findings.count { |finding| finding.kind == :added }} · " \
         "removals: #{findings.count { |finding| finding.kind == :removed }} · " \
         "improvements: #{findings.count { |finding| improved?(finding) }} · " \
-        "unavailable comparisons: #{findings.count { |finding| unavailable?(finding) }}\n"
+        "unavailable comparisons: #{findings.count { |finding| unavailable?(finding) }} · " \
+        "violations: #{findings.count { |finding| finding.status == 2 }} · " \
+        "uncertain: #{findings.count { |finding| finding.status == 1 }}\n"
     end
 
     def self.improved?(finding)
@@ -69,12 +71,19 @@ module Crap4Ruby
 
     def self.finding_details(findings)
       visible = findings.select { |finding| visible?(finding) }
-      ordered = visible.each_with_index.sort_by { |finding, index| [-finding.status, moved?(finding) ? 0 : 1, index] }
+      ordered = visible.each_with_index.sort_by do |finding, index|
+        [-finding.status, -finding_risk(finding), moved?(finding) ? 0 : 1, index]
+      end
       return "" if ordered.empty?
 
       groups, single = ordered.take(FINDING_LIMIT).map(&:first).partition { |finding| AMBIGUOUS.include?(finding.kind) }
       group_rows = groups.map { |group| group_details(group) }.join
       table(single) + group_rows + omitted(ordered.size, FINDING_LIMIT, "findings")
+    end
+
+    def self.finding_risk(finding)
+      entries = finding.head.empty? ? finding.base : finding.head
+      entries.map { |entry| entry.crap || Rational(BaselineComparison.upper_bound(entry)) }.max || Rational(0)
     end
 
     def self.existing_scores(findings, limit)
@@ -188,7 +197,31 @@ module Crap4Ruby
     end
 
     def self.exact_number(value)
-      value.denominator == 1 ? value.numerator.to_s : value.to_s
+      return value.numerator.to_s if value.denominator == 1
+
+      decimal_string(value) || value.to_s
+    end
+
+    def self.decimal_string(value)
+      twos, den = factor_out(value.denominator, 2)
+      fives, den = factor_out(den, 5)
+      return unless den == 1
+
+      places = [twos, fives].max
+      scaled = value.numerator
+      (places - fives).times { scaled *= 5 }
+      (places - twos).times { scaled *= 2 }
+      digits = scaled.abs.to_s.rjust(places + 1, "0").insert(-places - 1, ".")
+      scaled.negative? ? "-#{digits}" : digits
+    end
+
+    def self.factor_out(number, base)
+      count = 0
+      while (number % base).zero?
+        number /= base
+        count += 1
+      end
+      [count, number]
     end
 
     def self.coverage_text(entry)
@@ -211,8 +244,9 @@ module Crap4Ruby
       end
     end
 
-    private_class_method :summary, :improved?, :unavailable?, :moved?, :visible?, :finding_details, :existing_scores,
-      :table, :table_row, :finding_label, :matched_label, :before_after, :score_change, :group_details, :group_members,
-      :omitted, :method_label, :location, :score_text, :exact_number, :coverage_text, :literal
+    private_class_method :summary, :improved?, :unavailable?, :moved?, :visible?, :finding_details, :finding_risk,
+      :existing_scores, :table, :table_row, :finding_label, :matched_label, :before_after, :score_change,
+      :group_details, :group_members, :omitted, :method_label, :location, :score_text, :exact_number,
+      :decimal_string, :factor_out, :coverage_text, :literal
   end
 end

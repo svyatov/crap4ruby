@@ -9,11 +9,21 @@ Version numbers follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.
 
 - Show method declaration locations, scan counts, the coverage source, and reasons for exceptional coverage results in the terminal report.
 - Export versioned JSON reports for exact revisions and compare them in Markdown. An optional regression gate fails on material CRAP increases, new high scores, or uncertainty.
+- Add `--exclude PATTERN`, `--since REF`, `--min-crap NUMBER`, `--top N`, and `-o`/`--output PATH` CLI options.
+- Warn on stderr when existing coverage is older than analyzed files, when no analyzed files match coverage paths, or when a positional filter matches no files.
 
 ### Changed
 
-- Sort the terminal report by descending cyclomatic complexity when using `--no-coverage`.
-- Document SimpleCov setup and revision comparison commands for RSpec and Minitest.
+- Sort the terminal report by descending cyclomatic complexity when using `--no-coverage`, and omit CRAP limit counts from the summary while coverage is disabled.
+- Make `--json-report` read-only so exporting JSON does not replace `.metrics/crap.edn`.
+- Group `--help` options by section, span the terminal table divider across all columns, add a `--verbose` hint when all methods are below the limit, format singleton methods with `.` and locations in threshold diagnostics, and prioritize Markdown comparison findings by risk with violation and uncertainty counts.
+- Optimize coverage lookups, multi-suite coverage merges, directory discovery, `--changed` Git selection, terminal path formatting, AST leaf traversal, parallel worker load balancing and pipe draining, and lazy CLI startup.
+- Document SimpleCov setup, all CLI options, and revision comparison commands for RSpec and Minitest.
+
+### Fixed
+
+- Exclude internal audit markdown files from the packaged gem.
+- Format terminating decimal `--limit` and `--min-increase` values as decimals rather than fractions in Markdown comparison headers.
 
 ## [0.2.4] - 2026-11-13
 

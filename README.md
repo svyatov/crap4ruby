@@ -58,7 +58,7 @@ Run these commands from this checkout with Ruby 3.3 or newer:
 ```sh
 bundle install
 gem build crap4ruby.gemspec
-gem install ./crap4ruby-0.2.4.gem
+gem install ./crap4ruby-*.gem
 ```
 
 To use Bundler in the measured project, add this checkout to that project's `Gemfile`:
@@ -145,15 +145,28 @@ crap4ruby does not configure SimpleCov, delete reports, install dependencies, or
 | --- | --- |
 | `--root PATH` | Set the project root; default is the current directory. |
 | `--source-root PATH` | Search this directory; repeat for multiple roots. |
+| `--exclude PATTERN` | Exclude matching relative path prefixes or globs; repeat for multiple patterns. |
 | `--changed` | Limit analysis to staged, unstaged, and untracked Git changes. |
+| `--since REF` | Limit analysis to Git changes since `REF` (`REF...HEAD` plus uncommitted changes). |
 | `--coverage PATH` | Read this SimpleCov resultset; default is `coverage/.resultset.json`. |
 | `--use-existing-coverage` | Explicitly select the default: read reports without running tests. |
 | `--coverage-command COMMAND` | Run a shell command that refreshes the selected report. |
 | `--no-coverage` | Report complexity with unknown coverage and CRAP. |
-| `--no-save` | Print results without creating or replacing `.metrics/crap.edn`. |
-| `--verbose` | Show every analyzed method, including scores at or below the display limit. |
-| `--jobs N` | Set a positive worker count; `1` forces serial analysis. The default selects workers automatically. |
 | `--threshold NUMBER` | Set the display limit and check this finite, nonnegative limit; exit 2 for a measured violation, or 1 if an unknown score could exceed it. |
+| `--min-crap NUMBER` | Set the terminal display limit without enforcing an exit code. |
+| `--top N` | Show at most `N` methods in the terminal table; snapshots and thresholds still include all methods. |
+| `--verbose` | Show every analyzed method, including scores at or below the display limit. |
+| `--no-save` | Print results without creating or replacing `.metrics/crap.edn`. |
+| `-o`, `--output PATH` | Atomically write terminal, JSON, or Markdown output to `PATH` instead of stdout. |
+| `--jobs N` | Set a positive worker count; `1` forces serial analysis. The default selects workers automatically. |
+| `--json-report` | Export a complete versioned JSON report (read-only; does not write `.metrics/crap.edn`). |
+| `--revision SHA` | Supply the full 40- or 64-character Git object ID for `--json-report`. |
+| `--compare` | Compare `--base-report` and `--head-report` as Markdown. |
+| `--base-report PATH` | JSON report for the base revision in `--compare` mode. |
+| `--head-report PATH` | JSON report for the head revision in `--compare` mode. |
+| `--fail-on-regression` | Enforce the comparison verdict as exit status (`1` uncertain, `2` violation). |
+| `--limit NUMBER` | CRAP limit for `--compare` (default: `30`). |
+| `--min-increase NUMBER` | Minimum material CRAP increase for `--compare` (default: `1`). |
 | `-h`, `--help` | Print usage. |
 | `-v`, `--version` | Print the gem version. |
 
@@ -194,13 +207,13 @@ Use the [RSpec](#rspec) or [Minitest](#minitest) test command in each checkout. 
 1. Check out the base commit and run its tests with fresh SimpleCov coverage. Export the report from that checkout.
 
    ```sh
-   crap4ruby --json-report --revision "$BASE_SHA" --no-save > "$REPORT_DIR/base.json"
+   crap4ruby --json-report --revision "$BASE_SHA" -o "$REPORT_DIR/base.json"
    ```
 
 2. Check out the head commit and run its tests with fresh SimpleCov coverage. Export it with the same crap4ruby and Prism versions.
 
    ```sh
-   crap4ruby --json-report --revision "$HEAD_SHA" --no-save > "$REPORT_DIR/head.json"
+   crap4ruby --json-report --revision "$HEAD_SHA" -o "$REPORT_DIR/head.json"
    ```
 
 3. Compare the reports from any directory.
@@ -213,12 +226,12 @@ Supply a full Git object ID for each `--revision`. Verify it against the checkou
 Use the default scan or pass the same `--source-root` options to both exports. Each source root must be within the project root.
 Use the default scan or a common parent when a source directory exists in only one revision.
 JSON export requires valid SimpleCov data when the scan selects source files.
-`--coverage` and `--coverage-command` work with JSON export. Positional selectors, `--changed`, and `--no-coverage` are invalid in this mode.
+`--coverage` and `--coverage-command` work with JSON export. Positional selectors, `--exclude`, `--changed`, `--since`, and `--no-coverage` are invalid in this mode.
 
 The [JSON report schema](schemas/report-v1.json) records revisions, tool versions, source roots, and the coverage path.
 It also records every analyzed method, including unavailable scores. CRAP scores are stored as exact rational strings.
-`--verbose` leaves the export unchanged. An explicit `--threshold` still enforces the absolute limit and can fail with complete JSON on stdout.
-`--no-save` skips the EDN snapshot. Diagnostics go to stderr.
+`--verbose` leaves the export unchanged. An explicit `--threshold` still enforces the absolute limit and can fail after writing complete JSON.
+`--json-report` is read-only and never creates or replaces `.metrics/crap.edn`. Diagnostics and warnings go to stderr.
 
 Comparison reads the two saved reports and prints Markdown. The reports must use the same schema, tool versions, and scan scope.
 The report shows method moves, unavailable measurements, ambiguous matches, and existing high scores.
@@ -282,7 +295,7 @@ Coverage paths must match absolute source paths or paths relative to the project
 
 A method with unambiguous body lines in a file absent from a valid report receives 0% coverage. A reported body with no measurable lines receives N/A.
 Missing or malformed reports stop analysis unless `--no-coverage` is explicit.
-Reports are accepted as supplied; generate fresh coverage after changing source files.
+Reports are accepted as supplied; generate fresh coverage after changing source files. When using an existing coverage file, crap4ruby prints a warning to stderr if analyzed source files are newer than the report, if none of the analyzed files match coverage paths, or if a positional filter matches no files. These warnings do not change the exit status.
 
 ## Snapshot
 

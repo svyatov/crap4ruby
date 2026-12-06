@@ -56,6 +56,7 @@ module Crap4Ruby
     def self.moved?: (finding finding) -> bool
     def self.visible?: (finding finding) -> bool
     def self.finding_details: (Array[finding] findings) -> String
+    def self.finding_risk: (finding finding) -> Rational
     def self.existing_scores: (Array[finding] findings, Rational limit) -> String
     def self.table: (Array[finding] findings) -> String
     def self.table_row: (finding finding) -> String
@@ -70,6 +71,8 @@ module Crap4Ruby
     def self.location: (BaselineEntry entry) -> String
     def self.score_text: (Rational? value) -> String
     def self.exact_number: (Rational value) -> String
+    def self.decimal_string: (Rational value) -> String?
+    def self.factor_out: (Integer number, Integer base) -> [Integer, Integer]
     def self.coverage_text: (BaselineEntry entry) -> String
     def self.literal: (String value) -> String
   end

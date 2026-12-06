@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "fileutils"
+require "json"
 require "pathname"
 require "tempfile"
 
@@ -34,16 +35,15 @@ module Crap4Ruby
     # @param threshold [Integer, Float, Rational] exclusive display limit
     # @param limit [String, nil] display label for the threshold
     # @param verbose [Boolean] whether to show all entries
+    # @param top [Integer, nil] maximum number of table rows to display
     # @return [String] scan summary followed by a table or empty-result message
-    def self.terminal(entries, root:, files:, coverage_source:, threshold: 30, limit: nil, verbose: false)
+    def self.terminal(entries, root:, files:, coverage_source:, threshold: 30, limit: nil, verbose: false, top: nil)
       above = entries.select { |entry| entry.crap && entry.crap > threshold }
       unknown = entries.select { |entry| entry.crap.nil? }
       limit ||= threshold.to_f.to_s.delete_suffix(".0")
-      scanned = "Scanned #{quantity(files, "file")}, #{quantity(entries.size, "method")}."
-      counts = "#{above.size} above CRAP #{limit}, #{unknown.size} unknown."
-      summary = "#{scanned} #{counts}\n#{coverage_summary(coverage_source, root)}\n"
+      summary = terminal_summary(entries.size, files, coverage_source, above.size, unknown.size, limit, root)
       visible = terminal_entries(entries, above + unknown, coverage_source, verbose)
-      summary + terminal_body(visible, entries.empty?, limit, root, verbose)
+      summary + terminal_body(visible, entries.size, limit, root, verbose, top)
     end
 
     # Formats a terminal table, preserving entry order and displaying unknown values as N/A.
@@ -52,16 +52,52 @@ module Crap4Ruby
     # @param root [String] analysis root for displayed paths
     # @return [String] table with one decimal place for percentages and scores, ending with a newline
     def self.table(entries, root:)
+      root_prefix = File.join(root.b, "")
       rows = [["Function", "Namespace", "CC", "Cov%", "CRAP", "Location"]] + entries.map do |entry|
         [label(entry.name), label(entry.namespace), entry.complexity.to_s,
           coverage_cell(entry), entry.crap ? format("%.1f", entry.crap) : "N/A",
-          label("#{relative_path(entry.path, root)}:#{entry.line}")]
+          label("#{relative_path(entry.path, root, root_prefix)}:#{entry.line}")]
       end
-      widths = rows.transpose.map { |column| column.map(&:length).max }
+      widths = rows.transpose.map { |column| column.map(&:length).max || 0 }
       template = "%-#{widths[0]}s  %-#{widths[1]}s  %#{widths[2]}s  %-#{widths[3]}s  %#{widths[4]}s  %s"
       lines = rows.map { |row| format(template, *row) }
-      lines.insert(1, "-" * lines.first.length)
+      divider_width = lines.map(&:length).max || 0
+      lines.insert(1, "-" * divider_width)
       "#{(["CRAP Report", "==========="] + lines).join("\n")}\n"
+    end
+
+    # Formats a qualified method identifier using `.` for singleton methods and `#` for instance methods.
+    #
+    # @param entry [Entry] method entry
+    # @return [String] qualified method label
+    def self.method_label(entry)
+      if entry.singleton
+        "#{entry.namespace}.#{entry.name.delete_prefix("self.")}"
+      else
+        "#{entry.namespace}##{entry.name}"
+      end
+    end
+
+    # Computes a display path relative to root, fast-pathing paths under root.
+    #
+    # @param path [String] source or coverage path
+    # @param root [String] analysis root directory
+    # @param root_prefix [String] byte-encoded root prefix with trailing slash
+    # @return [String] path relative to root
+    def self.relative_path(path, root, root_prefix = File.join(root.b, ""))
+      absolute = File.expand_path(path, root)
+      bytes = absolute.b
+      if bytes.start_with?(root_prefix)
+        bytes.delete_prefix(root_prefix).force_encoding(absolute.encoding)
+      else
+        Pathname.new(bytes).relative_path_from(Pathname.new(root.b)).to_s.force_encoding(absolute.encoding)
+      end
+    end
+
+    def self.terminal_summary(method_count, files, coverage_source, above_count, unknown_count, limit, root)
+      scanned = "Scanned #{quantity(files, "file")}, #{quantity(method_count, "method")}."
+      counts = " #{above_count} above CRAP #{limit}, #{unknown_count} unknown." unless coverage_source == false
+      "#{scanned}#{counts}\n#{coverage_summary(coverage_source, root)}\n"
     end
 
     def self.terminal_entries(entries, filtered, coverage_source, verbose)
@@ -71,10 +107,16 @@ module Crap4Ruby
       end
     end
 
-    def self.terminal_body(entries, empty, limit, root, verbose)
-      return table(entries, root: root) if verbose || !entries.empty?
+    def self.terminal_body(entries, total_methods, limit, root, verbose, top)
+      if verbose || !entries.empty?
+        shown = top ? entries.take(top) : entries
+        footer = top && entries.size > top ? "Showing #{shown.size} of #{quantity(entries.size, "method")}.\n" : ""
+        return table(shown, root: root) + footer
+      end
 
-      empty ? "No methods found.\n" : "No methods exceed CRAP #{limit}.\n"
+      return "No methods found.\n" if total_methods.zero?
+
+      "No methods exceed CRAP #{limit}.\nUse --verbose to show all #{quantity(total_methods, "method")}.\n"
     end
 
     def self.coverage_summary(source, root)
@@ -95,13 +137,8 @@ module Crap4Ruby
       "#{count} #{noun}#{"s" unless count == 1}"
     end
 
-    def self.relative_path(path, root)
-      absolute = File.expand_path(path, root)
-      relative = Pathname.new(absolute.b).relative_path_from(Pathname.new(root.b)).to_s
-      relative.force_encoding(absolute.encoding)
-    end
-
-    private_class_method :terminal_entries, :terminal_body, :coverage_summary, :coverage_cell, :quantity, :relative_path
+    private_class_method :terminal_summary, :terminal_entries, :terminal_body, :coverage_summary, :coverage_cell,
+      :quantity
 
     # Keeps names with control characters on one terminal line.
     #
@@ -138,6 +175,23 @@ module Crap4Ruby
       text.end_with?(".") ? "#{text}0" : text
     end
 
+    # Atomically writes content to path, creating parent directories if necessary.
+    #
+    # @param path [String] destination path
+    # @param content [String] file contents to write
+    # @return [String] destination path
+    # @raise [SystemCallError, IOError] if the file cannot be written or replaced
+    def self.write_atomic(path, content)
+      directory = File.dirname(path)
+      FileUtils.mkdir_p(directory)
+      Tempfile.create([".crap4ruby", File.extname(path)], directory) do |file|
+        file.write(content)
+        file.close
+        File.rename(file.path, path)
+      end
+      path
+    end
+
     # Atomically replaces `.metrics/crap.edn`, creating the directory if necessary.
     # An empty selection replaces the snapshot with an empty entries vector.
     #
@@ -146,15 +200,7 @@ module Crap4Ruby
     # @return [String] snapshot path
     # @raise [SystemCallError, IOError] if the snapshot cannot be written or replaced
     def self.write(entries, root:)
-      directory = File.join(root, ".metrics")
-      FileUtils.mkdir_p(directory)
-      path = File.join(directory, "crap.edn")
-      Tempfile.create(["crap", ".edn"], directory) do |file|
-        file.write(edn(entries))
-        file.close
-        File.rename(file.path, path)
-      end
-      path
+      write_atomic(File.join(root, ".metrics", "crap.edn"), edn(entries))
     end
   end
 end

@@ -71,4 +71,14 @@ class ReportTest < Minitest::Test
     assert_includes terminal(entries, threshold: 100, verbose: true), table
     assert_includes terminal([], verbose: true), Crap4Ruby::Report.table([], root: Dir.pwd)
   end
+
+  def test_terminal_supports_top_limit_and_relative_paths_outside_root
+    entries = [entry("first", 50.0, "/tmp/outside.rb"), entry("second", 40.0, "sample.rb")]
+    text = Crap4Ruby::Report.terminal(entries, root: Dir.pwd, files: 2, coverage_source: "results.json", top: 1)
+
+    assert_includes text, "first"
+    refute_includes text, "second"
+    assert_includes text, "Showing 1 of 2 methods."
+    assert_includes text, "outside.rb:1"
+  end
 end

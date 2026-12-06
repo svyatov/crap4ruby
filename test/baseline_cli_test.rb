@@ -89,6 +89,31 @@ class BaselineCLITest < Minitest::Test
     assert_includes @err.string, "--json-report"
     assert_equal 1, cli("--compare")
     assert_includes @err.string, "--base-report"
+    assert_equal 1, export("--exclude", "lib")
+    assert_empty @out.string
+    assert_equal 1, export("--since", "HEAD")
+    assert_empty @out.string
+  end
+
+  def test_json_report_is_read_only_and_supports_output_file_and_min_increase
+    write("sample.rb", "def pick(x)\n  x ||= 1\n  x ||= 2\n  x ||= 3\n  x ||= 4\n  x ||= 5\nend\n")
+    write("coverage/.resultset.json", '{"Test":{"coverage":{"sample.rb":[1,0,0,0,0,0,null]}}}')
+    base = File.join(@root, "reports/base.json")
+    head = File.join(@root, "reports/head.json")
+    summary = File.join(@root, "reports/summary.md")
+
+    assert_equal 0, cli("--root", @root, "--json-report", "--revision", REVISION, "-o", base), @err.string
+    assert_empty @out.string
+    refute_path_exists File.join(@root, ".metrics")
+
+    write("sample.rb", "def pick(x)\n  x ||= 1\n  x ||= 2\n  x ||= 3\n  x ||= 4\n  x ||= 5\n  x ||= 6\nend\n")
+    write("coverage/.resultset.json", '{"Test":{"coverage":{"sample.rb":[1,0,0,0,0,0,0,null]}}}')
+
+    assert_equal 0, cli("--root", @root, "--json-report", "--revision", REVISION, "-o", head), @err.string
+    assert_equal 0, cli("--compare", "--base-report", base, "--head-report", head,
+      "--fail-on-regression", "--limit", "30", "--min-increase", "20", "-o", summary), @err.string
+    assert_empty @out.string
+    assert_includes File.read(summary), "Minimum increase: 20"
   end
 
   def test_read_only_compare_uses_the_same_verdict_for_reporting_and_gating

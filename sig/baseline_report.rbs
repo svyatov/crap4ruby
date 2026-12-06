@@ -49,7 +49,9 @@ module Crap4Ruby
     def self.relative_path: (String path, String root, String field) -> String
     def self.utf8_path: (String path) -> String
     def self.utf8_text: (String value) -> String
-    def self.dump_entry: (Entry entry, String root) -> Hash[String, json]
+    def self.validate_dump!: (String revision, Array[String] source_roots, String? coverage_path, bool empty) -> void
+    def self.dump_entry: (Entry entry, String root, Array[String] source_roots) -> Hash[String, json]
+    def self.ensure_in_scope!: (String path, Array[String] source_roots) -> void
     def self.entry_order: (Hash[String, json] row) -> Array[json]
     def self.parse_report: (json value) -> BaselineReport
     def self.object: (json value, Array[String] fields) -> Hash[String, json]

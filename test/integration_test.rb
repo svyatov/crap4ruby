@@ -94,6 +94,7 @@ class IntegrationTest < Minitest::Test
         cover "lib/**/*.rb"
       end
       SimpleCov.formatters = []
+      at_exit { abort "Prism should not load for --version" if defined?(Prism) }
       load "exe/crap4ruby"
     RUBY
     # @type var result: [String, String, Process::Status]

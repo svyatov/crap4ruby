@@ -18,4 +18,5 @@ class BaselineComparisonTest < Minitest::Test
   def test_existing_high_scores_are_bounded_and_include_improvements: () -> void
   def test_markdown_keeps_untrusted_text_literal_and_on_one_line: () -> void
   def test_markdown_reports_omitted_actionable_findings_and_group_members: () -> void
+  def test_markdown_formats_decimal_limits_counts_outcomes_and_ranks_findings_by_risk: () -> void
 end

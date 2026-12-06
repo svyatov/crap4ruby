@@ -9,6 +9,7 @@ SimpleCov.start do
 end
 
 require "minitest/autorun"
+require "prism"
 require "tmpdir"
 require "fileutils"
 require_relative "../lib/crap4ruby"

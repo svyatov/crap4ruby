@@ -34,6 +34,23 @@ class CoverageTest < Minitest::Test
 
       assert_equal 100.0, entry.coverage
       assert_equal 4.0, entry.crap
+      assert_equal File.expand_path(absolute), Crap4Ruby::Coverage.load(report, root: root).sample_path
+    end
+  end
+
+  def test_merges_unequal_suite_lengths_and_caches_resolved_paths
+    in_project do |root, report|
+      File.write(File.join(root, "sample.rb"), "def work\n 1\n 2\n 3\nend\n")
+      File.write(report, JSON.generate(
+        "Short" => {"coverage" => {"sample.rb" => [1, 0]}},
+        "Long" => {"coverage" => {"sample.rb" => [1, 2, nil, 0, nil]}}
+      ))
+      coverage = Crap4Ruby::Coverage.load(report, root: root)
+      method = Crap4Ruby::MethodInfo.new("work", "Object", 2, [2, 3, 4], File.join(root, "./sample.rb"), 1, nil, false)
+      entry = Crap4Ruby::Score.call(method, coverage)
+
+      assert_equal 50.0, entry.coverage
+      assert_equal 50.0, Crap4Ruby::Score.call(method, coverage).coverage
     end
   end
 

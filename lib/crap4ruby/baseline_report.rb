@@ -122,14 +122,15 @@ module Crap4Ruby
     # @return [String] UTF-8 JSON with a final newline
     # @raise [Error] if the results cannot be represented as a version 1 report
     def self.dump(entries, root:, source_roots:, coverage_path:, revision:)
+      require "prism"
+      validate_dump!(revision, source_roots, coverage_path, entries.empty?)
       root = File.realpath(root)
-      rows = entries.map { |entry| dump_entry(entry, root) }.sort_by { |row| entry_order(row) }
+      rows = entries.map { |entry| dump_entry(entry, root, source_roots) }.sort_by { |row| entry_order(row) }
       document = {
         "schema_version" => SCHEMA_VERSION, "tool_version" => VERSION, "prism_version" => Prism::VERSION,
         "revision" => revision, "source_roots" => source_roots,
         "coverage_path" => coverage_path && utf8_path(coverage_path), "entries" => rows
       }
-      parse_report(document)
       "#{JSON.pretty_generate(document)}\n"
     end
 
@@ -204,8 +205,17 @@ module Crap4Ruby
         text
       end
 
-      def dump_entry(entry, root)
+      def validate_dump!(revision, source_roots, coverage_path, empty)
+        checked = text_field(revision, "revision")
+        raise Error, "revision must be a full 40- or 64-character Git object ID" unless REVISION.match?(checked)
+
+        read_roots(source_roots)
+        read_coverage_path(coverage_path && utf8_path(coverage_path), empty)
+      end
+
+      def dump_entry(entry, root, source_roots)
         path = relative_path(File.absolute_path(entry.path.b, root.b), root.b, "entry path")
+        ensure_in_scope!(path, source_roots)
         kind = entry.singleton ? "singleton" : "instance"
         name = entry.singleton ? entry.name.delete_prefix("self.") : entry.name
         {
@@ -215,6 +225,12 @@ module Crap4Ruby
         }
       rescue EncodingError
         raise Error, "#{entry.path.dump}:#{entry.line}: report method name and namespace must be representable in UTF-8"
+      end
+
+      def ensure_in_scope!(path, source_roots)
+        return if source_roots.any? { |source_root| source_root == "." || path.start_with?("#{source_root}/") }
+
+        raise Error, "#{path.dump}: entry path is outside source_roots"
       end
 
       def entry_order(row)

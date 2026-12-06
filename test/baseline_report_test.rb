@@ -201,4 +201,23 @@ class BaselineReportTest < Minitest::Test
     assert_includes error.message, "UTF-8"
     assert_includes error.message, 'bad\xFF.rb'
   end
+
+  def test_export_rejects_non_utf8_names_and_out_of_scope_entries
+    bad_name = "\xFF".b
+    entry = Crap4Ruby::Entry.new(bad_name, "Example", 2, nil, nil, "lib/sample.rb", 2, :no_measurable_lines, false)
+    error = assert_raises(Crap4Ruby::Error) do
+      Crap4Ruby::BaselineReport.dump([entry], root: Dir.pwd, source_roots: ["lib"], coverage_path: "cov.json",
+        revision: REVISION)
+    end
+
+    assert_includes error.message, "UTF-8"
+
+    outside = Crap4Ruby::Entry.new("work", "Example", 2, nil, nil, "app/sample.rb", 2, :no_measurable_lines, false)
+    scope_error = assert_raises(Crap4Ruby::Error) do
+      Crap4Ruby::BaselineReport.dump([outside], root: Dir.pwd, source_roots: ["lib"], coverage_path: "cov.json",
+        revision: REVISION)
+    end
+
+    assert_includes scope_error.message, "outside source_roots"
+  end
 end

@@ -39,11 +39,14 @@ module Crap4Ruby
 
   class Analyzer
     @coverage: bool
+    LEAF_TYPES: Hash[Symbol, bool]
     ITERATING_METHODS: Hash[Symbol, bool]
     def initialize: (?coverage: bool) -> void
     def call: (String source, path: String) -> Array[MethodInfo]
     private
     def discover: (Prism::Node? node, Array[String] scope, bool singleton, String path, ?Array[MethodInfo] methods) -> Array[MethodInfo]
+    def discover_singleton: (Prism::SingletonClassNode node, Array[String] scope, String path, Array[MethodInfo] methods) -> void
+    def discover_children: (Prism::Node node, Array[String] scope, bool singleton, String path, Array[MethodInfo] methods) -> void
     def discover_class: (Prism::ClassNode | Prism::ModuleNode node, Array[String] scope, bool singleton, String path, Array[MethodInfo] methods) -> void
     def discover_call: (Prism::CallNode node, Array[String] scope, bool singleton, String path, Array[MethodInfo] methods) -> void
     def discover_method: (Prism::DefNode node, Array[String] scope, bool singleton, String path, Array[MethodInfo] methods) -> void
@@ -52,7 +55,9 @@ module Crap4Ruby
     def method_owner: (Prism::DefNode node, Array[String] scope) -> Array[String]?
     def qualify: (Prism::Node? node, Array[String] scope, ?declaration: bool) -> Array[String]?
     def decisions: (Prism::Node? node, ?Hash[Symbol, bool] seen, ?target: bool) -> Integer
+    def reset_seen: (Prism::Node node, Hash[Symbol, bool] seen, bool target) -> void
     def child_decisions: (Prism::Node node, Hash[Symbol, bool] seen, bool target) -> Integer
+    def guarded_pattern: (Prism::Node node) -> [Prism::Node?, Prism::Node?, Prism::Node?]?
     def assignment_target?: (Prism::Node node, Prism::Node child, bool target) -> bool
     def decision?: (Prism::Node node) -> bool
     def safe_navigation?: (Prism::Node node, Hash[Symbol, bool] seen) -> bool
@@ -67,21 +72,47 @@ module Crap4Ruby
 
   class Coverage
     @files: Hash[String, Array[Integer?]]
+    @resolved: Hash[String, String]
     def self.load: (String path, root: String) -> Coverage
     def initialize: (json suites, root: String) -> void
+    def sample_path: () -> String?
     def measure: (MethodInfo method) -> [Rational?, coverage_note?]
     private
+    def lookup_lines: (String path) -> Array[Integer?]?
+    def resolve_path: (String path) -> String
+    def count_hits: (Array[Integer] body, Array[Integer?] lines) -> [Integer, Integer]
     def add_suite: (json suite, String root) -> void
     def add_file: (String path, json data, String root) -> void
+    def canonical_path: (String path, String root) -> String
+    def validate_lines: (String path, json data) -> Array[Integer?]
+    def merge_lines: (Array[Integer?] previous, Array[Integer?] lines) -> void
   end
 
   module Discovery
     EXCLUDED: Array[String]
-    def self.call: (root: String, source_roots: Array[String], paths: Array[String], changed: bool) -> Array[String]
+    EXCLUDED_SET: Hash[String, bool]
+    TEST_FILE: Regexp
+    def self.call: (root: String, source_roots: Array[String], paths: Array[String], changed: bool, ?since: String?, ?excludes: Array[String]) -> Array[String]
+    def self.unmatched_filters: (String root, Array[String] paths, Array[String] files) -> Array[String]
     def self.selection_roots: (String root, Array[String] source_roots, Array[String] existing) -> Array[String]
-    def self.walk: (String root) -> Array[String]
+    def self.walk: (String root, ?excludes: Array[String], ?prefix_root: String?, ?extension: String?) -> Array[String]
     def self.git: (String root, *String arguments) -> String
     def self.changed_files: (String root) -> Array[String]
+    private
+    def self.discover_files: (String root, Array[String] roots, Array[String] excludes) -> Array[String]
+    def self.apply_filters: (Array[String] files, String root, Array[String] filters) -> Array[String]
+    def self.normalize_excludes: (Array[String] excludes) -> Array[String]
+    def self.walk_directory: (String directory, String? prefix_root, Array[String] excludes, String? extension, Array[String] paths) -> void
+    def self.walk_entry: (String path, String name, String? prefix_root, Array[String] excludes, String? extension, Array[String] paths) -> void
+    def self.skip_file?: (String path, String name, String? prefix_root, Array[String] excludes, String? extension) -> bool
+    def self.excluded_entry?: (String path, String? prefix_root, Array[String] excludes) -> bool
+    def self.exclude_match?: (String relative, String basename, String pattern) -> bool
+    def self.select_git_files: (String root, Array[String] roots, changed: bool, since: String?, excludes: Array[String]) -> Array[String]
+    def self.select_git_candidate: (String raw_path, Hash[String, bool] explicit_set, Array[String] dir_prefixes, String root_prefix, Array[String] excludes) -> String?
+    def self.inside_walkable_dir?: (String path, String dir_prefix) -> bool
+    def self.git_paths: (String root, changed: bool, since: String?) -> Array[String]
+    def self.raw_changed_files: (String root, ?String top) -> Array[String]
+    def self.raw_since_files: (String root, String top, String ref) -> Array[String]
   end
 
   module Score
@@ -89,15 +120,31 @@ module Crap4Ruby
   end
 
   module Batch
-    type worker = [IO, Integer?, IO]
+    class WorkerFailure < Data
+      attr_reader index: Integer
+      attr_reader error: StandardError
+      def self.new: (Integer index, StandardError error) -> instance
+    end
+    type indexed_file = [Integer, String]
+    type file_entries = [Integer, Array[Entry]]
+    type worker = [IO, Integer?, IO, String]
+    type worker_result = Array[file_entries] | WorkerFailure
     def self.call: (Array[String] files, Coverage? coverage, ?jobs: Integer?) -> Array[Entry]
     def self.worker_count: (Integer size, Integer? jobs) -> Integer
     def self.serial: (Array[String] files, Coverage? coverage) -> Array[Entry]
     def self.parallel: (Array[String] files, Coverage? coverage, Integer count) -> Array[Entry]
-    def self.start_worker: (Array[String] files, Coverage? coverage, Array[worker] workers) -> void
-    def self.run_child: (Array[IO] pipes, Array[String] files, Coverage? coverage, Array[worker] workers) -> void
-    def self.child_result: (Array[String] files, Coverage? coverage) -> (Array[Entry] | StandardError)
-    def self.receive: (worker worker) -> (Array[Entry] | StandardError)
+    def self.stripe: (Array[String] files, Integer count) -> Array[Array[indexed_file]]
+    def self.start_worker: (Array[indexed_file] files, Coverage? coverage, Array[worker] workers) -> void
+    def self.run_child: (Array[IO] pipes, Array[indexed_file] files, Coverage? coverage, Array[worker] workers) -> void
+    def self.child_result: (Array[indexed_file] files, Coverage? coverage) -> worker_result
+    def self.analyze_file: (Analyzer analyzer, String path, Coverage? coverage) -> Array[Entry]
+    def self.drain: (Array[worker] workers) -> void
+    def self.read_chunk: (IO reader, Hash[IO, String] pending) -> void
+    def self.receive: (worker worker) -> worker_result
+    def self.validate_payload: (Object payload) -> worker_result
+    def self.valid_chunk?: (Object payload) -> bool
+    def self.valid_pair?: (Object pair) -> bool
+    def self.assemble: (Array[worker_result] results, Integer file_count) -> Array[Entry]
     def self.decode: (String data) -> Object
     def self.cleanup: (Array[worker] workers) -> void
     def self.reap: (worker worker) -> Process::Status?
@@ -107,19 +154,22 @@ module Crap4Ruby
   module Report
     COVERAGE_NOTES: Hash[Symbol, String]
     def self.sorted: (Array[Entry] entries) -> Array[Entry]
-    def self.terminal: (Array[Entry] entries, root: String, files: Integer, coverage_source: coverage_source, ?threshold: Integer | score, ?limit: String?, ?verbose: bool) -> String
+    def self.terminal: (Array[Entry] entries, root: String, files: Integer, coverage_source: coverage_source, ?threshold: Integer | score, ?limit: String?, ?verbose: bool, ?top: Integer?) -> String
     def self.table: (Array[Entry] entries, root: String) -> String
+    def self.method_label: (Entry entry) -> String
+    def self.relative_path: (String path, String root, ?String root_prefix) -> String
     def self.label: (String value) -> String
     def self.edn: (Array[Entry] entries) -> String
     def self.number: (score? value) -> String
+    def self.write_atomic: (String path, String content) -> String
     def self.write: (Array[Entry] entries, root: String) -> String
     private
+    def self.terminal_summary: (Integer method_count, Integer files, coverage_source source, Integer above_count, Integer unknown_count, String limit, String root) -> String
     def self.terminal_entries: (Array[Entry] entries, Array[Entry] filtered, coverage_source source, bool verbose) -> Array[Entry]
-    def self.terminal_body: (Array[Entry] entries, bool empty, String limit, String root, bool verbose) -> String
+    def self.terminal_body: (Array[Entry] entries, Integer total_methods, String limit, String root, bool verbose, Integer? top) -> String
     def self.coverage_summary: (coverage_source source, String root) -> String
     def self.coverage_cell: (Entry entry) -> String
     def self.quantity: (Integer count, String noun) -> String
-    def self.relative_path: (String path, String root) -> String
   end
 
   interface _Output
@@ -128,12 +178,15 @@ module Crap4Ruby
   end
 
   class CLI
-    type options = { source_roots: Array[String], ?root: String, ?changed: bool, ?coverage: String, ?threshold_label: String,
-      ?help: bool, ?version: bool, ?no_coverage: bool, ?no_save: bool, ?existing: bool, ?command: String,
-      ?threshold: Rational, ?jobs: Integer, ?verbose: bool, ?json_report: bool, ?revision: String, ?compare: bool,
-      ?base_report: String, ?head_report: String, ?enforce: bool, ?limit: Rational, ?min_increase: Rational }
+    type options = { source_roots: Array[String], excludes: Array[String], ?root: String, ?changed: bool,
+      ?since: String, ?coverage: String, ?threshold_label: String, ?min_crap: Rational, ?min_crap_label: String,
+      ?top: Integer, ?output: String, ?help: bool, ?version: bool, ?no_coverage: bool, ?no_save: bool,
+      ?existing: bool, ?command: String, ?threshold: Rational, ?jobs: Integer, ?verbose: bool, ?json_report: bool,
+      ?revision: String, ?compare: bool, ?base_report: String, ?head_report: String, ?enforce: bool,
+      ?limit: Rational, ?min_increase: Rational }
     COMPARISON_FLAGS: Array[Symbol]
     COMPARISON_OPTIONS: Array[Symbol]
+    UNCERTAIN_LIMIT: Integer
     @stdout: _Output
     @stderr: _Output
     def initialize: (?stdout: _Output, ?stderr: _Output) -> void
@@ -141,14 +194,28 @@ module Crap4Ruby
     private
     def parse_options: (Array[String] arguments) -> [options, OptionParser, Array[String]]
     def analyze: (options options, Array[String] paths) -> Integer
+    def resolve_root: (options options) -> String
+    def select_files: (String root, Array[String]? scope, Array[String] paths, options options) -> Array[String]
+    def deliver_output: (String output, String? destination) -> void
     def analysis_output: (Array[Entry] entries, String root, Integer files, coverage_source source, Array[String]? scope, options options) -> String
+    def add_selection_options: (OptionParser cli, options options) -> void
+    def add_coverage_options: (OptionParser cli, options options) -> void
+    def add_output_options: (OptionParser cli, options options) -> void
     def add_comparison_options: (OptionParser cli, options options) -> void
+    def add_general_options: (OptionParser cli, options options) -> void
+    def positive_integer: (Integer value, String flag) -> Integer
     def nonnegative_number: (String value, String flag) -> Rational
     def compare: (options options, Array[String] paths) -> Integer
+    def validate_compare_options: (options options, Array[String] paths) -> void
     def validate_scan_options: (options options, Array[String] paths) -> void
     def validate_export: (options options, Array[String] paths) -> void
+    def partial_scope?: (options options, Array[String] paths) -> bool
     def validate_options: (options options) -> void
-    def threshold_status: (Array[Entry] entries, Rational? threshold) -> Integer
+    def warn_unmatched_filters: (String root, Array[String] paths, Array[String] files) -> void
+    def warn_stale_coverage: (Array[String] files, coverage_source coverage_source, bool command_ran, String root) -> void
+    def warn_absent_coverage: (Array[Entry] entries, Coverage? coverage, String root) -> void
+    def threshold_status: (Array[Entry] entries, Rational? threshold, String root) -> Integer
+    def report_uncertain: (Array[Entry] uncertain, String root) -> void
     def load_coverage: (options options, String root, bool empty) -> [Coverage?, coverage_source]
     def run_coverage: (String command, String root, String report) -> void
     def report_stamp: (String path) -> [Integer, Time, Time, Integer]?
