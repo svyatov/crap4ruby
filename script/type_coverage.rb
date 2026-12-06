@@ -37,7 +37,7 @@ module TypeCoverage
   end
 
   def self.run
-    output, status = Open3.capture2("bundle", "exec", "steep", "stats", "--format=csv", "-j", "2")
+    output, status = Open3.capture2("bundle", "exec", "steep", "stats", "--format=csv")
     return 1 unless status.success?
 
     files = sources

@@ -27,9 +27,8 @@ Run `bundle exec rake format` to apply RuboCop's safe corrections, then review t
 RuboCop targets Ruby 3.3 and preserves the project's double-quoted strings and compact hashes.
 YARD and CRAP enforce documentation and complexity requirements; RuboCop's overlapping documentation and metrics checks are disabled.
 
-Run `bundle exec rake audit` to check both the development and release lockfiles for known vulnerabilities and insecure gem sources.
-The audit updates RubySec's advisory database over the network and stores it in the ignored `.cache/` directory.
-The default check and pre-push hook therefore require network access.
+Run `bundle exec rake audit` to check both the development and release lockfiles against the cached advisory database in `.cache/ruby-advisory-db`.
+The advisory database updates automatically in CI or when missing locally; run `bundle exec rake audit:update` to refresh it on demand.
 
 Run `bundle exec rake types` for type checks alone.
 Keep library signatures in `sig/` and signatures for tests and development tools in `sig-development/`.

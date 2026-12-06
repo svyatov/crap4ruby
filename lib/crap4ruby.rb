@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require "prism"
 require_relative "crap4ruby/version"
 
 # Static method analysis, coverage, and CRAP reporting for the CLI.
@@ -17,6 +16,19 @@ module Crap4Ruby
 
   # Immutable analysis result with coverage and a CRAP score.
   Entry = Data.define(:name, :namespace, :complexity, :coverage, :crap, :path, :line, :coverage_note, :singleton)
+
+  root = File.dirname(__FILE__)
+  autoload :Analyzer, File.expand_path("crap4ruby/analyzer", root)
+  autoload :Coverage, File.expand_path("crap4ruby/coverage", root)
+  autoload :Score, File.expand_path("crap4ruby/score", root)
+  autoload :Batch, File.expand_path("crap4ruby/batch", root)
+  autoload :Report, File.expand_path("crap4ruby/report", root)
+  autoload :Discovery, File.expand_path("crap4ruby/discovery", root)
+  autoload :BaselineEntry, File.expand_path("crap4ruby/baseline_report", root)
+  autoload :BaselineReport, File.expand_path("crap4ruby/baseline_report", root)
+  autoload :BaselineComparison, File.expand_path("crap4ruby/baseline_comparison", root)
+  autoload :BaselineMarkdown, File.expand_path("crap4ruby/baseline_markdown", root)
+  autoload :CLI, File.expand_path("crap4ruby/cli", root)
 
   # @!parse
   #   class Crap4Ruby::MethodInfo
@@ -58,14 +70,3 @@ module Crap4Ruby
   #     attr_reader :singleton
   #   end
 end
-
-require_relative "crap4ruby/analyzer"
-require_relative "crap4ruby/coverage"
-require_relative "crap4ruby/score"
-require_relative "crap4ruby/batch"
-require_relative "crap4ruby/report"
-require_relative "crap4ruby/discovery"
-require_relative "crap4ruby/baseline_report"
-require_relative "crap4ruby/baseline_comparison"
-require_relative "crap4ruby/baseline_markdown"
-require_relative "crap4ruby/cli"

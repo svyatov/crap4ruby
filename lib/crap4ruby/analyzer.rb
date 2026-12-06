@@ -1,8 +1,21 @@
 # frozen_string_literal: true
 
+require "prism"
+
 module Crap4Ruby
   # Finds explicit methods and literal define_method blocks without executing code.
   class Analyzer
+    # Leaf Prism node types that carry no children and cannot affect complexity or discovery.
+    LEAF_TYPES = %i[
+      back_reference_read_node class_variable_read_node constant_read_node
+      false_node float_node forwarding_arguments_node global_variable_read_node
+      imaginary_node implicit_node instance_variable_read_node integer_node
+      it_local_variable_read_node local_variable_read_node nil_node
+      numbered_reference_read_node rational_node redo_node regular_expression_node
+      retry_node self_node source_encoding_node source_file_node source_line_node
+      string_node symbol_node true_node
+    ].to_h { |type| [type, true] }.freeze
+
     # RuboCop 1.92.1 Metrics::Utils::IteratingBlock's method-name policy.
     ITERATING_METHODS = %i[
       all? any? chain chunk chunk_while collect collect_concat count cycle
@@ -54,22 +67,36 @@ module Crap4Ruby
     # @param methods [Array<MethodInfo>] ordered output shared by the traversal
     # @return [Array<MethodInfo>] discovered method definitions
     def discover(node, scope, singleton, path, methods = [])
-      return methods unless node
+      return methods if !node || LEAF_TYPES.key?(node.type)
 
       case node
       when Prism::ClassNode, Prism::ModuleNode
         discover_class(node, scope, singleton, path, methods)
       when Prism::SingletonClassNode
-        owner = node.expression.is_a?(Prism::SelfNode) ? scope : qualify(node.expression, scope)
-        discover(node.body, owner, true, path, methods) if owner
+        discover_singleton(node, scope, path, methods)
       when Prism::DefNode
         discover_method(node, scope, singleton, path, methods)
       when Prism::CallNode
         discover_call(node, scope, singleton, path, methods)
       else
-        node.compact_child_nodes.each { |child| discover(child, scope, singleton, path, methods) }
+        discover_children(node, scope, singleton, path, methods)
       end
       methods
+    end
+
+    def discover_singleton(node, scope, path, methods)
+      owner = node.expression.is_a?(Prism::SelfNode) ? scope : qualify(node.expression, scope)
+      discover(node.body, owner, true, path, methods) if owner
+    end
+
+    def discover_children(node, scope, singleton, path, methods)
+      if node.is_a?(Prism::StatementsNode)
+        node.body.each { |child| discover(child, scope, singleton, path, methods) }
+      elsif node.is_a?(Prism::ProgramNode)
+        discover(node.statements, scope, singleton, path, methods)
+      else
+        node.compact_child_nodes.each { |child| discover(child, scope, singleton, path, methods) }
+      end
     end
 
     def discover_class(node, scope, singleton, path, methods)
@@ -175,8 +202,16 @@ module Crap4Ruby
     # @param seen [Hash<Symbol, Boolean>] local receivers since their last assignment
     # @param target [Boolean] whether a target node belongs to an assignment
     def decisions(node, seen = {}, target: false)
-      return 0 unless node
+      return 0 if !node || LEAF_TYPES.key?(node.type)
 
+      reset_seen(node, seen, target)
+      count = decision?(node) ? 1 : 0
+      count += 1 if iteration?(node)
+      count += 1 if safe_navigation?(node, seen)
+      count + child_decisions(node, seen, target)
+    end
+
+    def reset_seen(node, seen, target)
       case node
       when Prism::LocalVariableWriteNode, Prism::LocalVariableAndWriteNode,
           Prism::LocalVariableOrWriteNode, Prism::LocalVariableOperatorWriteNode
@@ -184,25 +219,30 @@ module Crap4Ruby
       when Prism::LocalVariableTargetNode
         seen.delete(node.name) if target
       end
-      count = decision?(node) ? 1 : 0
-      count += 1 if iteration?(node)
-      count += 1 if safe_navigation?(node, seen)
-      count + child_decisions(node, seen, target)
     end
 
     def child_decisions(node, seen, target)
+      return node.body.sum { |child| decisions(child, seen) } if node.is_a?(Prism::StatementsNode)
+      return node.arguments.sum { |child| decisions(child, seen) } if node.is_a?(Prism::ArgumentsNode)
+
       # RuboCop visits unless branches and guarded patterns in this order.
       if node.is_a?(Prism::UnlessNode)
         return decisions(node.predicate, seen) + decisions(node.else_clause, seen) + decisions(node.statements, seen)
       end
 
-      if node.is_a?(Prism::InNode)
-        guard = node.pattern
-        if guard.is_a?(Prism::IfNode) || guard.is_a?(Prism::UnlessNode)
-          return decisions(guard.statements, seen) + decisions(guard.predicate, seen) + decisions(node.statements, seen)
-        end
-      end
+      guarded = guarded_pattern(node)
+      return decisions(guarded[0], seen) + decisions(guarded[1], seen) + decisions(guarded[2], seen) if guarded
+
       node.compact_child_nodes.sum { |child| decisions(child, seen, target: assignment_target?(node, child, target)) }
+    end
+
+    def guarded_pattern(node)
+      return unless node.is_a?(Prism::InNode)
+
+      guard = node.pattern
+      return unless guard.is_a?(Prism::IfNode) || guard.is_a?(Prism::UnlessNode)
+
+      [guard.statements, guard.predicate, node.statements]
     end
 
     def assignment_target?(node, child, target)
@@ -288,7 +328,8 @@ module Crap4Ruby
 
       excluded = [] #: Array[Integer]
       last_line = body_end_node(node, excluded).location.end_line
-      lines = (start.location.start_line..last_line).to_a - excluded
+      range = (start.location.start_line..last_line).to_a
+      lines = excluded.empty? ? range : range - excluded
       return [nil, :shared_trailing_code] if lines.include?(ending.end_line) && trailing_code?(ending)
 
       [lines, nil]
@@ -302,6 +343,8 @@ module Crap4Ruby
     # Heredoc interpolations can extend beyond their parent node's location.
     # Compare byte offsets to defer line resolution until a range is needed.
     def body_end_node(node, excluded)
+      return node if LEAF_TYPES.key?(node.type)
+
       last = node
       node.compact_child_nodes.each do |child|
         child_end = body_end_node(child, excluded)

@@ -386,6 +386,100 @@ class CLITest < Minitest::Test
     assert_equal "keep", snapshot
   end
 
+  def test_excludes_matching_paths_and_globs
+    write("app/models/user.rb", "def user = 1\n")
+    write("db/migrate/001_init.rb", "def migrate = 1\n")
+    write("app/proto/order.pb.rb", "def proto = 1\n")
+    write("db/schema.rb", "def schema = 1\n")
+
+    assert_equal 0, run_cli("--no-coverage", "--no-save", "--exclude", "db/migrate",
+      "--exclude", "*.pb.rb", "--exclude", "db/schema.rb")
+    assert_includes @out.string, "user"
+    refute_includes @out.string, "migrate"
+    refute_includes @out.string, "proto"
+    refute_includes @out.string, "schema"
+    refute_includes @out.string, "above CRAP"
+  end
+
+  def test_since_selects_committed_branch_changes_and_working_tree_edits
+    git("init", "-q")
+    write("lib/base.rb", "def base = 1\n")
+    git("add", "lib/base.rb")
+    git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "base")
+    git("branch", "base-branch")
+    write("lib/committed.rb", "def committed = 1\n")
+    git("add", "lib/committed.rb")
+    git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "branch")
+    write("lib/dirty.rb", "def dirty = 1\n")
+
+    assert_equal 0, run_cli("--since", "base-branch", "--no-coverage", "--no-save")
+    assert_includes @out.string, "committed"
+    assert_includes @out.string, "dirty"
+    refute_includes @out.string, "base"
+
+    assert_equal 1, run_cli("--since", "--bad-ref", "--no-coverage", "--no-save")
+    assert_includes @err.string, "invalid Git ref"
+  end
+
+  def test_min_crap_top_and_output_file_options
+    write("lib/sample.rb", <<~RUBY)
+      def high(x)
+        x ||= 1
+        x ||= 2
+        x ||= 3
+      end
+      def mid(x)
+        x ||= 1
+        x ||= 2
+      end
+      def low(x)
+        x ||= 1
+      end
+    RUBY
+    write("results.json", JSON.generate("Test" => {"coverage" => {
+      "lib/sample.rb" => [1, 0, 0, 0, nil, 1, 0, 0, nil, 1, 0, nil]
+    }}))
+    destination = File.join(@root, "out/report.txt")
+
+    assert_equal 0, run_cli("--coverage", "results.json", "--no-save", "--min-crap", "5", "--top", "1",
+      "-o", destination)
+    assert_empty @out.string
+    report = File.read(destination)
+
+    assert_includes report, "high"
+    refute_includes report, "mid"
+    assert_includes report, "Showing 1 of 3 methods."
+
+    assert_equal 1, run_cli("--no-coverage", "--top", "0")
+    assert_includes @err.string, "--top must be positive"
+  end
+
+  def test_warns_on_unmatched_filters_stale_coverage_and_absent_coverage_paths
+    sample = write("lib/sample.rb", "def work(x)\n  x ? 1 : 0\nend\n")
+    report = write("results.json", JSON.generate("Test" => {"coverage" => {
+      "/other/checkout/lib/sample.rb" => [1, 1, nil]
+    }}))
+    future = File.mtime(report) + 60
+    File.utime(future, future, sample)
+
+    assert_equal 0, run_cli("--coverage", "results.json", "--no-save")
+    assert_includes @err.string, "newer than results.json; coverage may be stale"
+    assert_includes @err.string, "none of the analyzed files matched coverage paths"
+    assert_includes @err.string, "/other/checkout/lib/sample.rb"
+
+    assert_equal 0, run_cli("--no-coverage", "--no-save", "lib/typo.rb")
+    assert_includes @err.string, "no files matched lib/typo.rb"
+  end
+
+  def test_threshold_formats_singleton_locations_and_caps_uncertain_output
+    methods = (1..22).map { |index| "  def self.m#{index}(x) = x ? 1 : 0" }.join("\n")
+    write("lib/sample.rb", "class Box\n#{methods}\nend\n")
+
+    assert_equal 1, run_cli("--no-coverage", "--no-save", "--threshold", "5")
+    assert_includes @err.string, "Box.m1 (lib/sample.rb:2) has unknown coverage (maximum 6)"
+    assert_includes @err.string, "2 more uncertain methods omitted"
+  end
+
   def git(*arguments)
     output, error, status = Open3.capture3("git", "-C", @root, *arguments)
     raise "git fixture failed: #{output}#{error}" unless status.success?

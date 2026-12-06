@@ -27,7 +27,7 @@ jobs:
           ref: ${{ env.REVISION }}
           persist-credentials: false
       - &setup-ruby
-        uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
+        uses: ruby/setup-ruby@13841a643d859a0b8166ebb0211afbf488121be4 # v1.346.0
         with:
           ruby-version: '3.3'
       - &install-analyzer
@@ -54,7 +54,7 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$REVISION"
           BUNDLE_GEMFILE="$RUNNER_TEMP/crap4ruby.gemfile" bundle exec crap4ruby \
-            --json-report --revision "$REVISION" --no-save > "$RUNNER_TEMP/report.json"
+            --json-report --revision "$REVISION" -o "$RUNNER_TEMP/report.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: crap-${{ matrix.revision }}

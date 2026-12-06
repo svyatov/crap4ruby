@@ -5,6 +5,18 @@ require "etc"
 module Crap4Ruby
   # Analyzes selected files and scores their methods in input order.
   module Batch
+    # Carries a worker error alongside its original input index so serial error order is preserved.
+    WorkerFailure = Data.define(:index, :error)
+    private_constant :WorkerFailure
+
+    # @!parse
+    #   class Crap4Ruby::Batch::WorkerFailure
+    #     # @return [Integer] zero-based input index of the file that raised the error
+    #     attr_reader :index
+    #     # @return [StandardError] exception raised while analyzing that file
+    #     attr_reader :error
+    #   end
+
     # Reads Ruby source without executing it and preserves method order per file.
     #
     # @param files [Array<String>] source paths in analysis order
@@ -40,21 +52,25 @@ module Crap4Ruby
         # @type var workers: Array[worker]
         workers = [] #: Array[worker]
         begin
-          files.each_slice((files.size + count - 1) / count) do |chunk|
+          stripe(files, count).each do |chunk|
             Thread.handle_interrupt(Exception => :never) { start_worker(chunk, coverage, workers) }
           end
         rescue NotImplementedError, Errno::EAGAIN, Errno::ENOMEM, Errno::EMFILE, Errno::ENFILE
           cleanup(workers)
           return serial(files, coverage)
         end
+        drain(workers)
         results = workers.map { |worker| receive(worker) }
-        results.flat_map do |result|
-          raise result if result.is_a?(StandardError)
-
-          result
-        end
+        assemble(results, files.size)
       ensure
         cleanup(workers)
+      end
+
+      def stripe(files, count)
+        # @type var buckets: Array[Array[[Integer, String]]]
+        buckets = Array.new(count) { [] }
+        files.each_with_index { |path, index| buckets.fetch(index % count) << [index, path] }
+        buckets
       end
 
       def start_worker(files, coverage, workers)
@@ -66,7 +82,7 @@ module Crap4Ruby
           pid = Process.fork do
             run_child(pipes, files, coverage, workers)
           end
-          workers << [pipes.fetch(0), pid, pipes.fetch(3)]
+          workers << [pipes.fetch(0), pid, pipes.fetch(3), +"".b]
         ensure
           close_pipe(pipes[1])
           close_pipe(pipes[2])
@@ -103,30 +119,87 @@ module Crap4Ruby
       end
 
       def child_result(files, coverage)
-        serial(files, coverage)
-      rescue StandardError => error
-        error
+        analyzer = Analyzer.new(coverage: !coverage.nil?)
+        files.map do |index, path|
+          [index, analyze_file(analyzer, path, coverage)]
+        rescue StandardError => error
+          return WorkerFailure.new(index, error)
+        end
+      end
+
+      def analyze_file(analyzer, path, coverage)
+        analyzer.call(File.binread(path), path: path).map { |method| Score.call(method, coverage) }
+      end
+
+      def drain(workers)
+        pending = workers.to_h { |worker| [worker[0], worker[3]] }
+        until pending.empty?
+          ready, = IO.select(pending.keys)
+          ready&.each { |reader| read_chunk(reader, pending) }
+        end
+      end
+
+      def read_chunk(reader, pending)
+        pending.fetch(reader) << reader.readpartial(65_536)
+      rescue EOFError
+        pending.delete(reader)
       end
 
       def receive(worker)
         # @type var reader: IO
         reader = worker[0]
-        data = reader.read
+        data = worker[3]
+        data << reader.read.to_s unless reader.closed?
         status = reap(worker)
         if status && !status.success?
           raise Error,
             "analysis worker failed (exit #{status.exitstatus || "signal #{status.termsig}"})"
         end
 
-        payload = decode(data)
-        return payload if payload.is_a?(StandardError)
-        return payload if payload.is_a?(Array) && payload.all?(Entry)
-
-        raise Error, "analysis worker returned invalid results"
+        validate_payload(decode(data))
       rescue EOFError, TypeError, ArgumentError => error
         raise Error, "analysis worker returned an invalid payload: #{error.message}"
       ensure
-        reader.close unless reader.closed?
+        close_pipe(reader)
+      end
+
+      def validate_payload(payload)
+        return payload if payload.is_a?(WorkerFailure) && payload.error.is_a?(StandardError)
+        raise Error, "analysis worker returned invalid results" unless valid_chunk?(payload)
+
+        payload #: Array[file_entries]
+      end
+
+      def valid_chunk?(payload)
+        return false unless payload.is_a?(Array)
+
+        items = payload #: Array[Object]
+        items.all? { |pair| valid_pair?(pair) }
+      end
+
+      def valid_pair?(pair)
+        return false unless pair.is_a?(Array) && pair.size == 2
+
+        tuple = pair #: Array[Object]
+        entries = tuple[1]
+        tuple[0].is_a?(Integer) && entries.is_a?(Array) && entries.all?(Entry)
+      end
+
+      def assemble(results, file_count)
+        failures = [] #: Array[WorkerFailure]
+        # @type var ordered: Array[Array[Entry]?]
+        ordered = Array.new(file_count)
+        results.each do |chunk|
+          if chunk.is_a?(WorkerFailure)
+            failures << chunk
+          else
+            chunk.each { |index, entries| ordered[index] = entries }
+          end
+        end
+        failure = failures.min_by(&:index)
+        raise failure.error if failure
+
+        ordered.compact.flat_map { |entries| entries }
       end
 
       def decode(data)

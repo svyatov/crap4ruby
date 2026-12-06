@@ -29,7 +29,15 @@ module Crap4Ruby
       raise Error, "expected named test suites" unless suites.is_a?(Hash) && !suites.empty?
 
       @files = {}
+      @resolved = {}
       suites.each_value { |suite| add_suite(suite, root) }
+    end
+
+    # Returns one normalized source path from the coverage report, or nil if empty.
+    #
+    # @return [String, nil] sample tracked file path
+    def sample_path
+      @files.each_key.first
     end
 
     # Measures executable body lines with positive hit counts.
@@ -41,19 +49,40 @@ module Crap4Ruby
       body = method.lines
       return [nil, method.coverage_note] unless body
 
-      path = File.expand_path(method.path)
-      path = File.realpath(path) if File.exist?(path)
-      # @type var lines: Array[Integer?]?
-      lines = @files[path]
+      lines = lookup_lines(method.path)
       return [Rational(0), :absent_file] unless lines
 
-      hits = body.filter_map { |line| lines[line - 1] }
-      return [nil, :no_measurable_lines] if hits.empty?
+      covered, total = count_hits(body, lines)
+      return [nil, :no_measurable_lines] if total.zero?
 
-      [Rational(hits.count(&:positive?), hits.size), nil]
+      [Rational(covered, total), nil]
     end
 
     private
+
+    def lookup_lines(path)
+      @files.fetch(path) { @files[resolve_path(path)] }
+    end
+
+    def resolve_path(path)
+      @resolved.fetch(path) do
+        expanded = File.expand_path(path)
+        @resolved[path] = File.exist?(expanded) ? File.realpath(expanded) : expanded
+      end
+    end
+
+    def count_hits(body, lines)
+      covered = 0
+      total = 0
+      body.each do |line|
+        hit = lines[line - 1]
+        next unless hit
+
+        total += 1
+        covered += 1 if hit.positive?
+      end
+      [covered, total]
+    end
 
     def add_suite(suite, root)
       raise Error, "expected a coverage object for each suite" unless suite.is_a?(Hash) && suite["coverage"].is_a?(Hash)
@@ -69,21 +98,36 @@ module Crap4Ruby
     # @return [void]
     # @raise [Error] if line counts are invalid
     def add_file(path, data, root)
-      key = File.expand_path(path, root)
-      key = File.realpath(key) if File.exist?(key)
+      key = canonical_path(path, root)
+      lines = validate_lines(path, data)
+      # @type var previous: Array[Integer?]?
+      previous = @files[key]
+      return @files[key] = lines.dup unless previous
+
+      merge_lines(previous, lines)
+    end
+
+    def canonical_path(path, root)
+      expanded = File.expand_path(path, root)
+      File.exist?(expanded) ? File.realpath(expanded) : expanded
+    end
+
+    def validate_lines(path, data)
       lines = data.is_a?(Hash) ? data["lines"] : data
       unless lines.is_a?(Array) && lines.all? { |hit| hit.nil? || (hit.is_a?(Integer) && hit >= 0) }
         raise Error, "#{path}: expected nonnegative line counts or null"
       end
 
       # Every element was validated above; Steep cannot narrow an array through all?.
-      lines = lines #: Array[Integer?]
-      # @type var previous: Array[Integer?]?
-      previous = @files[key]
-      return @files[key] = lines.dup unless previous
+      lines #: Array[Integer?]
+    end
 
-      @files[key] = Array.new([previous.size, lines.size].max) do |index|
-        [previous[index], lines[index]].compact.max
+    def merge_lines(previous, lines)
+      lines.each_with_index do |hit, index|
+        next unless hit
+
+        current = previous[index]
+        previous[index] = hit if current.nil? || hit > current
       end
     end
   end

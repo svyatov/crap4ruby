@@ -177,4 +177,17 @@ class BaselineComparisonTest < Minitest::Test
     assert_includes text, "11 more findings omitted"
     assert_includes text, "Head (5 of 7 shown)"
   end
+
+  def test_markdown_formats_decimal_limits_counts_outcomes_and_ranks_findings_by_risk
+    trivial = Array.new(55) { |number| entry(format("aaa%02d", number), score: 1r, complexity: 1) }
+    high_passing = entry("zzzHigh", score: Rational(24, 10), complexity: 2)
+    violation = entry("zzzRisky", score: 28r, complexity: 7)
+    result = compare([], [*trivial, high_passing, violation], limit: Rational(5, 2), min_increase: Rational(1, 3))
+    text = markdown(result)
+
+    assert_includes text, "CRAP limit: 2.5 · Minimum increase: 1/3"
+    assert_includes text, "violations: 1 · uncertain: 0"
+    assert_includes text, "zzzRisky"
+    assert_includes text, "zzzHigh"
+  end
 end

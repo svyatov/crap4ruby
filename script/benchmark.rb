@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "digest"
+require "prism"
 require "rbconfig"
 require "bundler"
 require_relative "../lib/crap4ruby"

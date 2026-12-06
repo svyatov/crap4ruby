@@ -16,9 +16,18 @@ task :format do
   sh "bundle", "exec", "rubocop", "--autocorrect"
 end
 
-desc "Check development and release dependencies against current security advisories"
-task :audit do
+desc "Update the local advisory database and check dependencies"
+task :"audit:update" do
   sh "bundle", "exec", "bundle-audit", "check", "--update", "--database", ".cache/ruby-advisory-db"
+  sh "bundle", "exec", "bundle-audit", "check", "--gemfile-lock", "gemfiles/release/Gemfile.lock",
+    "--database", ".cache/ruby-advisory-db"
+end
+
+desc "Check development and release dependencies against security advisories"
+task :audit do
+  # @type var flags: Array[String]
+  flags = ENV["CI"] || !File.directory?(".cache/ruby-advisory-db") ? ["--update"] : []
+  sh "bundle", "exec", "bundle-audit", "check", *flags, "--database", ".cache/ruby-advisory-db"
   sh "bundle", "exec", "bundle-audit", "check", "--gemfile-lock", "gemfiles/release/Gemfile.lock",
     "--database", ".cache/ruby-advisory-db"
 end
@@ -40,7 +49,7 @@ end
 
 desc "Check every Ruby file and require exactly 100% typed calls"
 task :types do
-  sh "bundle", "exec", "steep", "check", "-j", "2"
+  sh "bundle", "exec", "steep", "check"
   ruby "script/type_coverage.rb"
 end
 
@@ -51,8 +60,8 @@ end
 
 desc "Check YARD syntax and require documentation for public library methods"
 task :"docs:check" do
-  sh "bundle", "exec", "yard", "doc", "--no-output"
   # YARD synthesizes reader descriptions; require source comments and explicit return types.
+  # --list implies --no-output and respects --fail-on-warning from .yardopts in one pass.
   query = "object.type == :method && object.visibility == :public && " \
           "(object.docstring.blank? || (object.is_attribute? && " \
           "(object.docstring.line_range.nil? || !object.tag(:return)&.types&.any?)))"

@@ -98,12 +98,18 @@ class CLITest < Minitest::Test
   def test_coverage_command_must_succeed_and_refresh_its_report: () -> void
   def test_changed_files_include_staged_unstaged_untracked_and_renamed_paths: () -> void
   def test_changed_outside_a_repository_fails_without_replacing_snapshot: () -> void
+  def test_excludes_matching_paths_and_globs: () -> void
+  def test_since_selects_committed_branch_changes_and_working_tree_edits: () -> void
+  def test_min_crap_top_and_output_file_options: () -> void
+  def test_warns_on_unmatched_filters_stale_coverage_and_absent_coverage_paths: () -> void
+  def test_threshold_formats_singleton_locations_and_caps_uncertain_output: () -> void
 end
 
 class CoverageTest < Minitest::Test
   def in_project: () { (String root, String report) -> void } -> void
   def test_scores_only_body_lines_from_simplecov: () -> void
   def test_merges_legacy_and_current_suites_by_covered_line_union: () -> void
+  def test_merges_unequal_suite_lengths_and_caches_resolved_paths: () -> void
   def test_distinguishes_missing_methods_unmeasurable_methods_and_disabled_coverage: () -> void
   def test_rejects_missing_and_malformed_reports_with_actionable_errors: () -> void
 end
@@ -122,6 +128,7 @@ class ReportTest < Minitest::Test
   def test_terminal_compares_exact_scores_against_an_explicit_limit: () -> void
   def test_terminal_distinguishes_empty_analysis_from_filtered_results: () -> void
   def test_verbose_terminal_preserves_the_complete_table: () -> void
+  def test_terminal_supports_top_limit_and_relative_paths_outside_root: () -> void
 end
 
 class IntegrationTest < Minitest::Test
