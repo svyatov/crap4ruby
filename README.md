@@ -200,7 +200,6 @@ Selections of at least 64 files automatically use up to four worker processes, l
 ## Compare revisions
 
 Use `--json-report` to record a baseline and `--compare` to review changes in method risk.
-These options are listed under [Unreleased in the changelog](CHANGELOG.md#unreleased).
 Set `REPORT_DIR` to an absolute path to a directory shared by both checkouts.
 Use the [RSpec](#rspec) or [Minitest](#minitest) test command in each checkout. Remove any previous `coverage/.resultset.json` before each test run so SimpleCov starts with fresh data.
 

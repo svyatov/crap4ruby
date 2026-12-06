@@ -5,6 +5,8 @@ Version numbers follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-06
+
 ### Added
 
 - Show method declaration locations, scan counts, the coverage source, and reasons for exceptional coverage results in the terminal report.
@@ -94,7 +96,8 @@ Version numbers follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.
 
 - Split CLI execution, AST discovery, and coverage loading into smaller methods without changing their behavior or scoring rules.
 
-[Unreleased]: https://github.com/svyatov/crap4ruby/compare/v0.2.4...HEAD
+[Unreleased]: https://github.com/svyatov/crap4ruby/compare/v0.2.5...HEAD
+[0.2.5]: https://github.com/svyatov/crap4ruby/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/svyatov/crap4ruby/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/svyatov/crap4ruby/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/svyatov/crap4ruby/compare/v0.2.1...v0.2.2
